@@ -7,8 +7,8 @@ import '../models/group_member.dart';
 import '../models/split_calculator.dart';
 import '../models/split_group.dart';
 import '../models/user_profile.dart';
-import 'local_storage_service.dart';
-import 'sync_service.dart';
+import '../services/local_storage_service.dart';
+import '../services/sync_service.dart';
 
 class AppProvider extends ChangeNotifier {
   final LocalStorageService _storage = LocalStorageService();
