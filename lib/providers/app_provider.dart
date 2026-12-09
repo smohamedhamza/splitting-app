@@ -1,0 +1,481 @@
+import 'dart:math';
+import 'package:flutter/foundation.dart';
+import '../models/estimated_budget_item.dart';
+import '../models/expense.dart';
+import '../models/friend.dart';
+import '../models/group_member.dart';
+import '../models/split_calculator.dart';
+import '../models/split_group.dart';
+import '../models/user_profile.dart';
+import 'local_storage_service.dart';
+import 'sync_service.dart';
+
+class AppProvider extends ChangeNotifier {
+  final LocalStorageService _storage = LocalStorageService();
+
+  UserProfile? _profile;
+  List<Friend> _friends = [];
+  List<SplitGroup> _groups = [];
+  SyncConfig _syncConfig = const SyncConfig();
+  bool _isLoaded = false;
+  bool _isSyncing = false;
+  String? _syncStatusMessage;
+
+  UserProfile? get profile => _profile;
+  List<Friend> get friends => List.unmodifiable(_friends);
+  List<SplitGroup> get groups => List.unmodifiable(_groups);
+  SyncConfig get syncConfig => _syncConfig;
+  bool get isLoaded => _isLoaded;
+  bool get isSyncing => _isSyncing;
+  String? get syncStatusMessage => _syncStatusMessage;
+
+  static const List<int> avatarColors = [
+    0xFF6366F1, // Indigo
+    0xFF06B6D4, // Cyan
+    0xFF10B981, // Emerald
+    0xFFEC4899, // Pink
+    0xFFF59E0B, // Amber
+    0xFF8B5CF6, // Violet
+    0xFF3B82F6, // Blue
+    0xFFF43F5E, // Rose
+  ];
+
+  Future<void> loadFromStorage() async {
+    _profile = await _storage.loadProfile();
+    _friends = await _storage.loadFriends();
+    _groups = await _storage.loadGroups();
+    _syncConfig = await _storage.loadSyncConfig();
+    _isLoaded = true;
+    notifyListeners();
+  }
+
+  String _generateId(String prefix) {
+    final r = Random().nextInt(99999).toString().padLeft(5, '0');
+    return '${prefix}_${DateTime.now().microsecondsSinceEpoch}_$r';
+  }
+
+  String _generateInviteCode() {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    final rnd = Random();
+    return List.generate(6, (_) => chars[rnd.nextInt(chars.length)]).join();
+  }
+
+  Future<void> saveProfile({
+    required String name,
+    required String username,
+    String email = '',
+  }) async {
+    final cleanUsername = username.trim().replaceAll('@', '');
+    if (_profile == null) {
+      _profile = UserProfile(
+        id: _generateId('usr'),
+        name: name.trim(),
+        username: cleanUsername,
+        email: email.trim(),
+        avatarColorValue: avatarColors.first,
+        createdAt: DateTime.now(),
+      );
+    } else {
+      _profile = _profile!.copyWith(
+        name: name.trim(),
+        username: cleanUsername,
+        email: email.trim(),
+      );
+    }
+    await _storage.saveProfile(_profile!);
+    notifyListeners();
+  }
+
+  Future<Friend> addFriend({
+    required String name,
+    String username = '',
+    String email = '',
+  }) async {
+    final color = avatarColors[_friends.length % avatarColors.length];
+    final friend = Friend(
+      id: _generateId('frd'),
+      name: name.trim(),
+      username: username.trim().replaceAll('@', ''),
+      email: email.trim(),
+      avatarColorValue: color,
+      addedAt: DateTime.now(),
+    );
+    _friends = [..._friends, friend];
+    await _storage.saveFriends(_friends);
+    notifyListeners();
+    return friend;
+  }
+
+  Future<void> removeFriend(String friendId) async {
+    _friends = _friends.where((f) => f.id != friendId).toList();
+    await _storage.saveFriends(_friends);
+    notifyListeners();
+  }
+
+  Future<SplitGroup> createGroup({
+    required String name,
+    String description = '',
+    String emoji = '✈️',
+    String currencySymbol = '₹',
+    required List<GroupMember> additionalMembers,
+  }) async {
+    final me = _profile;
+    final members = <GroupMember>[
+      if (me != null)
+        GroupMember(
+          id: me.id,
+          name: me.name,
+          username: me.username,
+          email: me.email,
+          avatarColorValue: me.avatarColorValue,
+        ),
+      ...additionalMembers,
+    ];
+
+    final now = DateTime.now();
+    final group = SplitGroup(
+      id: _generateId('grp'),
+      name: name.trim(),
+      description: description.trim(),
+      emoji: emoji,
+      inviteCode: _generateInviteCode(),
+      currencySymbol: currencySymbol,
+      members: members,
+      createdAt: now,
+      updatedAt: now,
+    );
+
+    _groups = [group, ..._groups];
+    await _storage.saveGroups(_groups);
+    notifyListeners();
+    _autoPushGroup(group);
+    return group;
+  }
+
+  Future<void> deleteGroup(String groupId) async {
+    _groups = _groups.where((g) => g.id != groupId).toList();
+    await _storage.saveGroups(_groups);
+    notifyListeners();
+  }
+
+  SplitGroup? getGroupById(String groupId) {
+    for (final g in _groups) {
+      if (g.id == groupId) return g;
+    }
+    return null;
+  }
+
+  Future<void> addMemberToGroup(String groupId, GroupMember member) async {
+    final group = getGroupById(groupId);
+    if (group == null) return;
+    if (group.members.any((m) => m.id == member.id)) return;
+    final updated = group.copyWith(members: [...group.members, member]);
+    await _replaceGroup(updated);
+  }
+
+  Future<void> addExpense(String groupId, Expense expense) async {
+    final group = getGroupById(groupId);
+    if (group == null) return;
+    final updated = group.copyWith(expenses: [expense, ...group.expenses]);
+    await _replaceGroup(updated);
+  }
+
+  Future<void> updateExpense(String groupId, Expense expense) async {
+    final group = getGroupById(groupId);
+    if (group == null) return;
+    final updatedExpenses = group.expenses
+        .map((e) => e.id == expense.id ? expense : e)
+        .toList();
+    await _replaceGroup(group.copyWith(expenses: updatedExpenses));
+  }
+
+  Future<void> deleteExpense(String groupId, String expenseId) async {
+    final group = getGroupById(groupId);
+    if (group == null) return;
+    final updatedExpenses =
+        group.expenses.where((e) => e.id != expenseId).toList();
+    await _replaceGroup(group.copyWith(expenses: updatedExpenses));
+  }
+
+  Future<void> addPaymentToExistingExpense({
+    required String groupId,
+    required String expenseId,
+    required String payerMemberId,
+    required double amount,
+  }) async {
+    final group = getGroupById(groupId);
+    if (group == null) return;
+    final updatedExpenses = group.expenses.map((e) {
+      if (e.id != expenseId) return e;
+      final existingPayers = List<PayerEntry>.from(e.payers);
+      final idx = existingPayers.indexWhere((p) => p.memberId == payerMemberId);
+      if (idx >= 0) {
+        existingPayers[idx] = existingPayers[idx]
+            .copyWith(amount: existingPayers[idx].amount + amount);
+      } else {
+        existingPayers.add(PayerEntry(memberId: payerMemberId, amount: amount));
+      }
+      return e.copyWith(payers: existingPayers, updatedAt: DateTime.now());
+    }).toList();
+    await _replaceGroup(group.copyWith(expenses: updatedExpenses));
+  }
+
+  Future<void> addBudgetItem(
+    String groupId,
+    EstimatedBudgetItem item,
+  ) async {
+    final group = getGroupById(groupId);
+    if (group == null) return;
+    final updated =
+        group.copyWith(budgetItems: [...group.budgetItems, item]);
+    await _replaceGroup(updated);
+  }
+
+  Future<void> deleteBudgetItem(String groupId, String itemId) async {
+    final group = getGroupById(groupId);
+    if (group == null) return;
+    final updated = group.copyWith(
+      budgetItems: group.budgetItems.where((b) => b.id != itemId).toList(),
+    );
+    await _replaceGroup(updated);
+  }
+
+  Future<void> _replaceGroup(SplitGroup updated) async {
+    _groups = _groups.map((g) => g.id == updated.id ? updated : g).toList();
+    await _storage.saveGroups(_groups);
+    notifyListeners();
+    _autoPushGroup(updated);
+  }
+
+  Future<void> _autoPushGroup(SplitGroup group) async {
+    if (!_syncConfig.isConfigured || !_syncConfig.autoSyncEnabled) return;
+    _isSyncing = true;
+    notifyListeners();
+    final res = await SyncService.pushGroupToCloud(group, _syncConfig);
+    _isSyncing = false;
+    _syncStatusMessage = res.message;
+    notifyListeners();
+  }
+
+  Future<SyncResult> syncGroupNow(String groupId) async {
+    final group = getGroupById(groupId);
+    if (group == null) {
+      return const SyncResult(success: false, message: 'Group not found');
+    }
+    _isSyncing = true;
+    notifyListeners();
+    final pullRes =
+        await SyncService.pullGroupFromCloud(group.inviteCode, _syncConfig);
+    if (pullRes.success &&
+        pullRes.group != null &&
+        pullRes.group!.version > group.version) {
+      await _replaceGroup(pullRes.group!);
+      _isSyncing = false;
+      _syncStatusMessage = 'Pulled newer group updates';
+      notifyListeners();
+      return pullRes;
+    }
+    final pushRes = await SyncService.pushGroupToCloud(group, _syncConfig);
+    _isSyncing = false;
+    _syncStatusMessage = pushRes.message;
+    notifyListeners();
+    return pushRes;
+  }
+
+  Future<SyncResult> joinGroupByCode(String codeOrInvite) async {
+    final trimmed = codeOrInvite.trim();
+    // 1. Try offline sync snapshot code (SPL1:...)
+    final decoded = SyncService.importGroupCode(trimmed);
+    if (decoded != null) {
+      await _upsertImportedGroup(decoded);
+      return SyncResult(
+        success: true,
+        message: 'Imported "${decoded.name}"',
+        group: decoded,
+      );
+    }
+
+    // 2. Otherwise try pulling by 6-char invite code from cloud
+    if (_syncConfig.isConfigured) {
+      _isSyncing = true;
+      notifyListeners();
+      final res = await SyncService.pullGroupFromCloud(trimmed, _syncConfig);
+      _isSyncing = false;
+      if (res.success && res.group != null) {
+        await _upsertImportedGroup(res.group!);
+      }
+      notifyListeners();
+      return res;
+    }
+
+    return const SyncResult(
+      success: false,
+      message: 'Paste a valid SPL1: sync code or enable Cloud Sync',
+    );
+  }
+
+  Future<void> _upsertImportedGroup(SplitGroup imported) async {
+    final idx = _groups.indexWhere(
+      (g) => g.id == imported.id || g.inviteCode == imported.inviteCode,
+    );
+    if (idx >= 0) {
+      final copy = List<SplitGroup>.from(_groups);
+      copy[idx] = imported;
+      _groups = copy;
+    } else {
+      _groups = [imported, ..._groups];
+    }
+    await _storage.saveGroups(_groups);
+    notifyListeners();
+  }
+
+  Future<void> updateSyncConfig(SyncConfig config) async {
+    _syncConfig = config;
+    await _storage.saveSyncConfig(config);
+    notifyListeners();
+  }
+
+  /// Loads a realistic 5-friend trip demo matching the Room Advance scenario
+  /// so users can immediately see how partial bills + peer transfers settle.
+  Future<SplitGroup> loadDemoTrip() async {
+    final me = _profile;
+    final hamzaId = me?.id ?? 'm_hamza';
+    final members = [
+      GroupMember(
+        id: hamzaId,
+        name: me?.name ?? 'Hamza',
+        username: me?.username ?? 'hamza',
+        email: me?.email ?? '',
+        avatarColorValue: avatarColors[0],
+      ),
+      const GroupMember(
+        id: 'm_prashant',
+        name: 'Prashant',
+        username: 'prashant',
+        avatarColorValue: 0xFF06B6D4,
+      ),
+      const GroupMember(
+        id: 'm_krishna',
+        name: 'Krishna',
+        username: 'krishna',
+        avatarColorValue: 0xFF10B981,
+      ),
+      const GroupMember(
+        id: 'm_arivoli',
+        name: 'Arivoli',
+        username: 'arivoli',
+        avatarColorValue: 0xFFEC4899,
+      ),
+      const GroupMember(
+        id: 'm_ameen',
+        name: 'Ameen',
+        username: 'ameen',
+        avatarColorValue: 0xFFF59E0B,
+      ),
+    ];
+
+    final allIds = members.map((m) => m.id).toList();
+    final now = DateTime.now();
+
+    final demo = SplitGroup(
+      id: _generateId('grp'),
+      name: 'Goa Trip Villa',
+      description: '5-friend trip with room advance & peer transfers',
+      emoji: '🏖️',
+      inviteCode: _generateInviteCode(),
+      currencySymbol: '₹',
+      members: members,
+      budgetItems: [
+        EstimatedBudgetItem(
+          id: _generateId('bdg'),
+          title: 'Full Villa Stay (Remaining + Advance)',
+          category: 'Stay',
+          estimatedAmount: 15000,
+          splitType: SplitType.equal,
+          involvedMemberIds: allIds,
+          createdAt: now,
+        ),
+        EstimatedBudgetItem(
+          id: _generateId('bdg'),
+          title: 'Scooters & Fuel',
+          category: 'Travel',
+          estimatedAmount: 4000,
+          splitType: SplitType.equal,
+          involvedMemberIds: allIds,
+          createdAt: now,
+        ),
+        EstimatedBudgetItem(
+          id: _generateId('bdg'),
+          title: 'Food & Drinks',
+          category: 'Food',
+          estimatedAmount: 6000,
+          splitType: SplitType.equal,
+          involvedMemberIds: allIds,
+          createdAt: now,
+        ),
+      ],
+      expenses: [
+        Expense(
+          id: _generateId('exp'),
+          title: 'Room Advance (to Room Guy)',
+          category: 'Stay',
+          kind: TransactionKind.expense,
+          payers: [
+            const PayerEntry(memberId: 'm_arivoli', amount: 5000),
+            PayerEntry(memberId: hamzaId, amount: 3750),
+          ],
+          expectedTotalAmount: 15000,
+          splitType: SplitType.equal,
+          involvedMemberIds: allIds,
+          note: '₹8,750 paid so far; ₹6,250 balance due at check-in',
+          createdByMemberId: hamzaId,
+          createdAt: now.subtract(const Duration(hours: 3)),
+          updatedAt: now.subtract(const Duration(hours: 3)),
+        ),
+        Expense(
+          id: _generateId('exp'),
+          title: 'Advance to Prashant',
+          category: 'Transfer',
+          kind: TransactionKind.transfer,
+          payers: [PayerEntry(memberId: hamzaId, amount: 1000)],
+          recipientMemberId: 'm_prashant',
+          involvedMemberIds: [hamzaId, 'm_prashant'],
+          createdByMemberId: hamzaId,
+          createdAt: now.subtract(const Duration(hours: 2)),
+          updatedAt: now.subtract(const Duration(hours: 2)),
+        ),
+        Expense(
+          id: _generateId('exp'),
+          title: 'Advance to Prashant',
+          category: 'Transfer',
+          kind: TransactionKind.transfer,
+          payers: [const PayerEntry(memberId: 'm_krishna', amount: 1000)],
+          recipientMemberId: 'm_prashant',
+          involvedMemberIds: const ['m_krishna', 'm_prashant'],
+          createdByMemberId: 'm_krishna',
+          createdAt: now.subtract(const Duration(hours: 1)),
+          updatedAt: now.subtract(const Duration(hours: 1)),
+        ),
+        Expense(
+          id: _generateId('exp'),
+          title: 'Advance to Hamza',
+          category: 'Transfer',
+          kind: TransactionKind.transfer,
+          payers: [const PayerEntry(memberId: 'm_ameen', amount: 2000)],
+          recipientMemberId: hamzaId,
+          involvedMemberIds: ['m_ameen', hamzaId],
+          createdByMemberId: 'm_ameen',
+          createdAt: now.subtract(const Duration(minutes: 30)),
+          updatedAt: now.subtract(const Duration(minutes: 30)),
+        ),
+      ],
+      createdAt: now,
+      updatedAt: now,
+    );
+
+    _groups = [demo, ..._groups];
+    await _storage.saveGroups(_groups);
+    notifyListeners();
+    return demo;
+  }
+}
