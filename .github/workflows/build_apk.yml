@@ -5,6 +5,9 @@ on:
     branches: [ main, master ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -16,8 +19,16 @@ jobs:
       - run: flutter create . --platforms=android,web --project-name splitty
       - run: flutter pub get
       - run: flutter test
-      - run: flutter build apk --release
+      - run: flutter build apk --release --build-number=${{ github.run_number }}
+      - run: cp build/app/outputs/flutter-apk/app-release.apk Splitty.apk
       - uses: actions/upload-artifact@v4
         with:
           name: splitty-release-apk
-          path: build/app/outputs/flutter-apk/app-release.apk
+          path: Splitty.apk
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0+${{ github.run_number }}
+          name: Splitty v1.0.0+${{ github.run_number }}
+          files: Splitty.apk
+          make_latest: true
+          generate_release_notes: true

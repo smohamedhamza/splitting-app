@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../providers/app_provider.dart';
 import '../services/local_storage_service.dart';
+import '../services/update_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/glass_card.dart';
 import '../widgets/member_avatar.dart';
@@ -231,6 +232,42 @@ class _ProfileSyncScreenState extends State<ProfileSyncScreen> {
                   ],
                 ),
               ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          GlassCard(
+            child: ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const CircleAvatar(
+                backgroundColor: AppTheme.cardDarkElevated,
+                child: Icon(Icons.system_update_rounded,
+                    color: AppTheme.primaryLight),
+              ),
+              title: const Text('Check for App Updates'),
+              subtitle: const Text(
+                'Checks GitHub Releases for newer APK versions',
+                style: TextStyle(fontSize: 12, color: AppTheme.textMuted),
+              ),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: () async {
+                final info = await UpdateService().checkForUpdate();
+                if (!context.mounted) return;
+                if (info == null) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                        content: Text('Could not check updates (offline?)')),
+                  );
+                } else if (info.isUpdateAvailable) {
+                  UpdateService().showUpdateDialog(context, info);
+                } else {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                          'You are on the latest version (v${info.currentVersion})'),
+                    ),
+                  );
+                }
+              },
             ),
           ),
         ],

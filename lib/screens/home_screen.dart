@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../providers/app_provider.dart';
 import '../services/settlement_engine.dart';
+import '../services/update_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/create_group_sheet.dart';
 import '../widgets/glass_card.dart';
@@ -18,6 +19,14 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   int _tabIndex = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      UpdateService().checkAndShowPromptOnStartup(context);
+    });
+  }
 
   void _openCreateGroup() async {
     final created = await showModalBottomSheet(
