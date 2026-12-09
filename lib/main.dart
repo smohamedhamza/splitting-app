@@ -18,12 +18,7 @@ void main() async {
     ),
   );
 
-  runApp(
-    ChangeNotifierProvider(
-      create: (_) => AppProvider()..loadFromStorage(),
-      child: const SplittyApp(),
-    ),
-  );
+  runApp(const SplittyApp());
 }
 
 class SplittyApp extends StatelessWidget {
@@ -31,22 +26,25 @@ class SplittyApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      debugShowCheckedModeBanner: false,
-      title: 'Splitty',
-      theme: AppTheme.darkTheme,
-      home: Consumer<AppProvider>(
-        builder: (_, provider, __) {
-          if (!provider.isLoaded) {
-            return const Scaffold(
-              body: Center(child: CircularProgressIndicator()),
-            );
-          }
-          if (provider.profile == null) {
-            return const OnboardingScreen();
-          }
-          return const HomeScreen();
-        },
+    return ChangeNotifierProvider(
+      create: (_) => AppProvider()..loadFromStorage(),
+      child: MaterialApp(
+        debugShowCheckedModeBanner: false,
+        title: 'Splitty',
+        theme: AppTheme.darkTheme,
+        home: Consumer<AppProvider>(
+          builder: (_, provider, __) {
+            if (!provider.isLoaded) {
+              return const Scaffold(
+                body: Center(child: CircularProgressIndicator()),
+              );
+            }
+            if (provider.profile == null) {
+              return const OnboardingScreen();
+            }
+            return const HomeScreen();
+          },
+        ),
       ),
     );
   }
