@@ -47,16 +47,17 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               children: [
                 const SizedBox(height: 24),
                 Container(
-                  width: 60,
-                  height: 60,
+                  width: 64,
+                  height: 64,
                   decoration: BoxDecoration(
-                    gradient: AppTheme.accentGradient,
+                    color: Colors.black,
                     borderRadius: BorderRadius.circular(18),
+                    border: Border.all(color: AppTheme.borderSubtle),
                   ),
-                  child: const Icon(
-                    Icons.account_balance_wallet_rounded,
-                    color: Colors.white,
-                    size: 30,
+                  clipBehavior: Clip.antiAlias,
+                  child: Image.asset(
+                    'assets/icon/app_icon.png',
+                    fit: BoxFit.cover,
                   ),
                 ),
                 const SizedBox(height: 20),

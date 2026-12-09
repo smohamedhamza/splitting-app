@@ -8,8 +8,13 @@ import '../theme/app_theme.dart';
 
 class AddBudgetSheet extends StatefulWidget {
   final SplitGroup group;
+  final Future<void> Function(EstimatedBudgetItem)? onCustomSave;
 
-  const AddBudgetSheet({super.key, required this.group});
+  const AddBudgetSheet({
+    super.key,
+    required this.group,
+    this.onCustomSave,
+  });
 
   @override
   State<AddBudgetSheet> createState() => _AddBudgetSheetState();
@@ -56,7 +61,11 @@ class _AddBudgetSheetState extends State<AddBudgetSheet> {
       createdAt: DateTime.now(),
     );
 
-    await context.read<AppProvider>().addBudgetItem(widget.group.id, item);
+    if (widget.onCustomSave != null) {
+      await widget.onCustomSave!(item);
+    } else {
+      await context.read<AppProvider>().addBudgetItem(widget.group.id, item);
+    }
     if (mounted) Navigator.pop(context);
   }
 

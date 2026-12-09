@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../models/expense.dart';
 import '../models/split_calculator.dart';
@@ -9,11 +10,13 @@ import '../theme/app_theme.dart';
 class AddExpenseSheet extends StatefulWidget {
   final SplitGroup group;
   final TransactionKind initialKind;
+  final Future<void> Function(Expense)? onCustomSave;
 
   const AddExpenseSheet({
     super.key,
     required this.group,
     this.initialKind = TransactionKind.expense,
+    this.onCustomSave,
   });
 
   @override
@@ -30,6 +33,7 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
   String _category = 'Stay';
   bool _multiPayerMode = false;
   bool _isPartialBill = false;
+  DateTime _selectedDateTime = DateTime.now();
   late String _singlePayerId;
   String? _recipientId;
   SplitType _splitType = SplitType.equal;
@@ -112,6 +116,66 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
     );
   }
 
+  Future<void> _pickDate() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _selectedDateTime,
+      firstDate: DateTime(2020),
+      lastDate: DateTime(2035),
+      builder: (ctx, child) => Theme(
+        data: AppTheme.darkTheme.copyWith(
+          colorScheme: const ColorScheme.dark(
+            primary: AppTheme.primary,
+            onPrimary: Colors.white,
+            surface: AppTheme.cardDarkElevated,
+            onSurface: Colors.white,
+          ),
+        ),
+        child: child!,
+      ),
+    );
+    if (picked != null) {
+      setState(() {
+        _selectedDateTime = DateTime(
+          picked.year,
+          picked.month,
+          picked.day,
+          _selectedDateTime.hour,
+          _selectedDateTime.minute,
+        );
+      });
+    }
+  }
+
+  Future<void> _pickTime() async {
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.fromDateTime(_selectedDateTime),
+      builder: (ctx, child) => Theme(
+        data: AppTheme.darkTheme.copyWith(
+          colorScheme: const ColorScheme.dark(
+            primary: AppTheme.secondary,
+            onPrimary: Colors.black,
+            surface: AppTheme.cardDarkElevated,
+            onSurface: Colors.white,
+          ),
+        ),
+        child: child!,
+      ),
+    );
+    if (picked != null) {
+      setState(() {
+        _selectedDateTime = DateTime(
+          _selectedDateTime.year,
+          _selectedDateTime.month,
+          _selectedDateTime.day,
+          picked.hour,
+          picked.minute,
+        );
+      });
+    }
+  }
+
   Future<void> _save() async {
     final total = _computedTotalPaid;
     if (total <= 0) {
@@ -181,11 +245,15 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
       customWeights: _splitType == SplitType.equal ? {} : _currentWeights,
       note: _noteCtrl.text.trim(),
       createdByMemberId: myId,
-      createdAt: now,
+      createdAt: _selectedDateTime,
       updatedAt: now,
     );
 
-    await context.read<AppProvider>().addExpense(widget.group.id, expense);
+    if (widget.onCustomSave != null) {
+      await widget.onCustomSave!(expense);
+    } else {
+      await context.read<AppProvider>().addExpense(widget.group.id, expense);
+    }
     if (mounted) Navigator.pop(context);
   }
 
@@ -249,6 +317,73 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
                     ? 'e.g. Room advance pool'
                     : 'e.g. Room Advance, Dinner, Cab',
               ),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(14),
+                    onTap: _pickDate,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 12),
+                      decoration: BoxDecoration(
+                        color: AppTheme.inputBg,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: AppTheme.borderSubtle),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.calendar_month_rounded,
+                              size: 18, color: AppTheme.primaryLight),
+                          const SizedBox(width: 8),
+                          Text(
+                            DateFormat('dd MMM yyyy')
+                                .format(_selectedDateTime),
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(14),
+                    onTap: _pickTime,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 12),
+                      decoration: BoxDecoration(
+                        color: AppTheme.inputBg,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: AppTheme.borderSubtle),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.access_time_rounded,
+                              size: 18, color: AppTheme.secondary),
+                          const SizedBox(width: 8),
+                          Text(
+                            DateFormat('hh:mm a').format(_selectedDateTime),
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
             const SizedBox(height: 12),
 

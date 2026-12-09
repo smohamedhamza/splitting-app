@@ -151,6 +151,20 @@ class _GroupsTab extends StatelessWidget {
         title: const Text('Splitty'),
         actions: [
           IconButton(
+            tooltip: 'Play 5-Friend Demo',
+            onPressed: () {
+              final demo =
+                  context.read<AppProvider>().createDemoSandboxGroup();
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => GroupDetailScreen(demoSandboxGroup: demo),
+                ),
+              );
+            },
+            icon: const Icon(Icons.auto_awesome_rounded),
+          ),
+          IconButton(
             tooltip: 'Join / Import Group',
             onPressed: onJoinGroup,
             icon: const Icon(Icons.qr_code_scanner_rounded),
@@ -258,20 +272,18 @@ class _GroupsTab extends StatelessWidget {
                         label: const Text('Create Group'),
                       ),
                       OutlinedButton.icon(
-                        onPressed: () async {
-                          final demo = await provider.loadDemoTrip();
-                          if (context.mounted) {
-                            Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) =>
-                                    GroupDetailScreen(groupId: demo.id),
-                              ),
-                            );
-                          }
+                        onPressed: () {
+                          final demo = provider.createDemoSandboxGroup();
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) =>
+                                  GroupDetailScreen(demoSandboxGroup: demo),
+                            ),
+                          );
                         },
                         icon: const Icon(Icons.auto_awesome_rounded, size: 18),
-                        label: const Text('Load 5-Friend Demo'),
+                        label: const Text('Play 5-Friend Demo'),
                       ),
                     ],
                   ),

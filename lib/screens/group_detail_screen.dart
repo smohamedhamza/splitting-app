@@ -15,9 +15,14 @@ import '../widgets/glass_card.dart';
 import '../widgets/member_avatar.dart';
 
 class GroupDetailScreen extends StatefulWidget {
-  final String groupId;
+  final String? groupId;
+  final SplitGroup? demoSandboxGroup;
 
-  const GroupDetailScreen({super.key, required this.groupId});
+  const GroupDetailScreen({
+    super.key,
+    this.groupId,
+    this.demoSandboxGroup,
+  });
 
   @override
   State<GroupDetailScreen> createState() => _GroupDetailScreenState();
@@ -26,11 +31,15 @@ class GroupDetailScreen extends StatefulWidget {
 class _GroupDetailScreenState extends State<GroupDetailScreen>
     with SingleTickerProviderStateMixin {
   late TabController _tabController;
+  SplitGroup? _sandboxGroup;
+
+  bool get _isSandbox => widget.demoSandboxGroup != null;
 
   @override
   void initState() {
     super.initState();
     _tabController = TabController(length: 3, vsync: this);
+    _sandboxGroup = widget.demoSandboxGroup;
   }
 
   @override
@@ -44,7 +53,19 @@ class _GroupDetailScreenState extends State<GroupDetailScreen>
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      builder: (_) => AddExpenseSheet(group: group, initialKind: kind),
+      builder: (_) => AddExpenseSheet(
+        group: group,
+        initialKind: kind,
+        onCustomSave: _isSandbox
+            ? (exp) async {
+                setState(() {
+                  _sandboxGroup = _sandboxGroup!.copyWith(
+                    expenses: [exp, ..._sandboxGroup!.expenses],
+                  );
+                });
+              }
+            : null,
+      ),
     );
   }
 
@@ -52,7 +73,98 @@ class _GroupDetailScreenState extends State<GroupDetailScreen>
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      builder: (_) => AddBudgetSheet(group: group),
+      builder: (_) => AddBudgetSheet(
+        group: group,
+        onCustomSave: _isSandbox
+            ? (item) async {
+                setState(() {
+                  _sandboxGroup = _sandboxGroup!.copyWith(
+                    budgetItems: [..._sandboxGroup!.budgetItems, item],
+                  );
+                });
+              }
+            : null,
+      ),
+    );
+  }
+
+  void _showAddMemberDialog(SplitGroup group) {
+    final nameCtrl = TextEditingController();
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppTheme.cardDarkElevated,
+        title: const Text('Add Member to Group'),
+        content: TextField(
+          controller: nameCtrl,
+          textCapitalization: TextCapitalization.words,
+          decoration: const InputDecoration(
+            labelText: 'Friend Name',
+            hintText: 'Works even if they don\'t have the app',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () async {
+              final name = nameCtrl.text.trim();
+              if (name.isEmpty) return;
+              final colorIdx =
+                  group.members.length % AppProvider.avatarColors.length;
+              final member = GroupMember(
+                id: 'mem_${DateTime.now().microsecondsSinceEpoch}',
+                name: name,
+                username: name.toLowerCase().replaceAll(RegExp(r'\s+'), ''),
+                avatarColorValue: AppProvider.avatarColors[colorIdx],
+              );
+              if (_isSandbox) {
+                setState(() {
+                  _sandboxGroup = _sandboxGroup!.copyWith(
+                    members: [..._sandboxGroup!.members, member],
+                  );
+                });
+              } else {
+                await context
+                    .read<AppProvider>()
+                    .addMemberToGroup(group.id, member);
+              }
+              if (ctx.mounted) Navigator.pop(ctx);
+            },
+            child: const Text('Add'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _confirmDeleteGroup(SplitGroup group) {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppTheme.cardDarkElevated,
+        title: const Text('Delete Group?'),
+        content: Text(
+          'Delete "${group.name}"? This removes it from your phone and updates your Overall Balance.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppTheme.danger),
+            onPressed: () async {
+              await context.read<AppProvider>().deleteGroup(group.id);
+              if (ctx.mounted) Navigator.pop(ctx);
+              if (mounted) Navigator.pop(context);
+            },
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
     );
   }
 
@@ -214,7 +326,8 @@ class _GroupDetailScreenState extends State<GroupDetailScreen>
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<AppProvider>();
-    final group = provider.getGroupById(widget.groupId);
+    final group =
+        _isSandbox ? _sandboxGroup : provider.getGroupById(widget.groupId!);
 
     if (group == null) {
       return Scaffold(
@@ -253,11 +366,13 @@ class _GroupDetailScreenState extends State<GroupDetailScreen>
                     ),
                   ),
                   Text(
-                    '${group.members.length} friends · Code ${group.inviteCode}',
-                    style: const TextStyle(
+                    _isSandbox
+                        ? 'Demo Sandbox · Not saved to your groups'
+                        : '${group.members.length} friends · Code ${group.inviteCode}',
+                    style: TextStyle(
                       fontSize: 12,
-                      color: AppTheme.textMuted,
-                      fontWeight: FontWeight.w400,
+                      color: _isSandbox ? AppTheme.warning : AppTheme.textMuted,
+                      fontWeight: _isSandbox ? FontWeight.w600 : FontWeight.w400,
                     ),
                   ),
                 ],
@@ -266,10 +381,45 @@ class _GroupDetailScreenState extends State<GroupDetailScreen>
           ],
         ),
         actions: [
-          IconButton(
-            tooltip: 'Share / Sync Group',
-            onPressed: () => _showShareSyncSheet(group),
-            icon: const Icon(Icons.ios_share_rounded),
+          if (!_isSandbox)
+            IconButton(
+              tooltip: 'Share / Sync Group',
+              onPressed: () => _showShareSyncSheet(group),
+              icon: const Icon(Icons.ios_share_rounded),
+            ),
+          PopupMenuButton<String>(
+            onSelected: (v) {
+              if (v == 'add_member') {
+                _showAddMemberDialog(group);
+              } else if (v == 'delete') {
+                _confirmDeleteGroup(group);
+              }
+            },
+            itemBuilder: (_) => [
+              const PopupMenuItem(
+                value: 'add_member',
+                child: Row(
+                  children: [
+                    Icon(Icons.person_add_alt_1_rounded, size: 18),
+                    SizedBox(width: 8),
+                    Text('Add Member'),
+                  ],
+                ),
+              ),
+              if (!_isSandbox)
+                const PopupMenuItem(
+                  value: 'delete',
+                  child: Row(
+                    children: [
+                      Icon(Icons.delete_outline_rounded,
+                          size: 18, color: AppTheme.danger),
+                      SizedBox(width: 8),
+                      Text('Delete Group',
+                          style: TextStyle(color: AppTheme.danger)),
+                    ],
+                  ),
+                ),
+            ],
           ),
         ],
       ),
@@ -389,15 +539,37 @@ class _GroupDetailScreenState extends State<GroupDetailScreen>
                   myId: myId,
                   onAddPayment: (exp) =>
                       _showAddPartialPaymentDialog(group, exp),
-                  onDelete: (expId) =>
-                      provider.deleteExpense(group.id, expId),
+                  onDelete: (expId) {
+                    if (_isSandbox) {
+                      setState(() {
+                        _sandboxGroup = _sandboxGroup!.copyWith(
+                          expenses: _sandboxGroup!.expenses
+                              .where((e) => e.id != expId)
+                              .toList(),
+                        );
+                      });
+                    } else {
+                      provider.deleteExpense(group.id, expId);
+                    }
+                  },
                 ),
                 _EstimatedBudgetTab(
                   group: group,
                   summary: summary,
                   onAddBudgetItem: () => _openAddBudget(group),
-                  onDeleteBudgetItem: (id) =>
-                      provider.deleteBudgetItem(group.id, id),
+                  onDeleteBudgetItem: (id) {
+                    if (_isSandbox) {
+                      setState(() {
+                        _sandboxGroup = _sandboxGroup!.copyWith(
+                          budgetItems: _sandboxGroup!.budgetItems
+                              .where((b) => b.id != id)
+                              .toList(),
+                        );
+                      });
+                    } else {
+                      provider.deleteBudgetItem(group.id, id);
+                    }
+                  },
                 ),
                 _SettleUpTab(
                   group: group,
@@ -405,29 +577,35 @@ class _GroupDetailScreenState extends State<GroupDetailScreen>
                   myId: myId,
                   onMarkSettled: (instr) async {
                     final now = DateTime.now();
-                    await provider.addExpense(
-                      group.id,
-                      Expense(
-                        id: 'stl_${now.microsecondsSinceEpoch}',
-                        title: 'Settlement',
-                        category: 'Transfer',
-                        kind: TransactionKind.transfer,
-                        payers: [
-                          PayerEntry(
-                            memberId: instr.fromMember.id,
-                            amount: instr.amount,
-                          ),
-                        ],
-                        recipientMemberId: instr.toMember.id,
-                        involvedMemberIds: [
-                          instr.fromMember.id,
-                          instr.toMember.id,
-                        ],
-                        createdByMemberId: myId ?? instr.fromMember.id,
-                        createdAt: now,
-                        updatedAt: now,
-                      ),
+                    final stl = Expense(
+                      id: 'stl_${now.microsecondsSinceEpoch}',
+                      title: 'Settlement',
+                      category: 'Transfer',
+                      kind: TransactionKind.transfer,
+                      payers: [
+                        PayerEntry(
+                          memberId: instr.fromMember.id,
+                          amount: instr.amount,
+                        ),
+                      ],
+                      recipientMemberId: instr.toMember.id,
+                      involvedMemberIds: [
+                        instr.fromMember.id,
+                        instr.toMember.id,
+                      ],
+                      createdByMemberId: myId ?? instr.fromMember.id,
+                      createdAt: now,
+                      updatedAt: now,
                     );
+                    if (_isSandbox) {
+                      setState(() {
+                        _sandboxGroup = _sandboxGroup!.copyWith(
+                          expenses: [stl, ..._sandboxGroup!.expenses],
+                        );
+                      });
+                    } else {
+                      await provider.addExpense(group.id, stl);
+                    }
                   },
                 ),
               ],
@@ -503,13 +681,15 @@ class _ExpensesTab extends StatelessWidget {
 
     final membersById = {for (final m in group.members) m.id: m};
     final sym = group.currencySymbol;
+    final sortedExpenses = List<Expense>.from(group.expenses)
+      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
 
     return ListView.separated(
       padding: const EdgeInsets.all(16),
-      itemCount: group.expenses.length,
+      itemCount: sortedExpenses.length,
       separatorBuilder: (_, __) => const SizedBox(height: 10),
       itemBuilder: (_, i) {
-        final exp = group.expenses[i];
+        final exp = sortedExpenses[i];
         final isTransfer = exp.kind == TransactionKind.transfer;
         final payerSummary = exp.payers.map((p) {
           final m = membersById[p.memberId];
@@ -588,7 +768,7 @@ class _ExpensesTab extends StatelessWidget {
                         ),
                       ),
                       Text(
-                        DateFormat('dd MMM').format(exp.createdAt),
+                        DateFormat('dd MMM · hh:mm a').format(exp.createdAt),
                         style: const TextStyle(
                             fontSize: 11, color: AppTheme.textMuted),
                       ),

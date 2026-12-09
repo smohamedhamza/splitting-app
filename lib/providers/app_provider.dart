@@ -335,9 +335,9 @@ class AppProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Loads a realistic 5-friend trip demo matching the Room Advance scenario
-  /// so users can immediately see how partial bills + peer transfers settle.
-  Future<SplitGroup> loadDemoTrip() async {
+  /// Builds an in-memory 5-friend trip sandbox matching the Room Advance
+  /// scenario so users can play around without adding it to their real groups.
+  SplitGroup createDemoSandboxGroup() {
     final me = _profile;
     final hamzaId = me?.id ?? 'm_hamza';
     final members = [
@@ -473,9 +473,6 @@ class AppProvider extends ChangeNotifier {
       updatedAt: now,
     );
 
-    _groups = [demo, ..._groups];
-    await _storage.saveGroups(_groups);
-    notifyListeners();
     return demo;
   }
 }
