@@ -17,6 +17,12 @@ jobs:
         with:
           channel: 'stable'
       - run: flutter create . --platforms=android,web --project-name splitty
+      - name: Ensure Android INTERNET permission in main manifest
+        run: |
+          MANIFEST="android/app/src/main/AndroidManifest.xml"
+          if ! grep -q "android.permission.INTERNET" "$MANIFEST"; then
+            sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET"/>\n    <application|' "$MANIFEST"
+          fi
       - run: flutter pub get
       - run: dart run flutter_launcher_icons
       - run: flutter test

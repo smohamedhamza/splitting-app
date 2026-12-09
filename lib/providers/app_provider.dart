@@ -173,6 +173,27 @@ class AppProvider extends ChangeNotifier {
     await _replaceGroup(updated);
   }
 
+  Future<void> renameMemberInGroup(
+    String groupId,
+    String memberId,
+    String newName,
+  ) async {
+    final group = getGroupById(groupId);
+    if (group == null || newName.trim().isEmpty) return;
+    final updatedMembers = group.members
+        .map((m) => m.id == memberId ? m.copyWith(name: newName.trim()) : m)
+        .toList();
+    await _replaceGroup(group.copyWith(members: updatedMembers));
+  }
+
+  Future<void> removeMemberFromGroup(String groupId, String memberId) async {
+    final group = getGroupById(groupId);
+    if (group == null || group.members.length <= 1) return;
+    final updatedMembers =
+        group.members.where((m) => m.id != memberId).toList();
+    await _replaceGroup(group.copyWith(members: updatedMembers));
+  }
+
   Future<void> addExpense(String groupId, Expense expense) async {
     final group = getGroupById(groupId);
     if (group == null) return;

@@ -88,55 +88,209 @@ class _GroupDetailScreenState extends State<GroupDetailScreen>
     );
   }
 
-  void _showAddMemberDialog(SplitGroup group) {
-    final nameCtrl = TextEditingController();
-    showDialog(
+  void _showManageMembersSheet(SplitGroup group) {
+    final addCtrl = TextEditingController();
+    showModalBottomSheet(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: AppTheme.cardDarkElevated,
-        title: const Text('Add Member to Group'),
-        content: TextField(
-          controller: nameCtrl,
-          textCapitalization: TextCapitalization.words,
-          decoration: const InputDecoration(
-            labelText: 'Friend Name',
-            hintText: 'Works even if they don\'t have the app',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () async {
-              final name = nameCtrl.text.trim();
-              if (name.isEmpty) return;
-              final colorIdx =
-                  group.members.length % AppProvider.avatarColors.length;
-              final member = GroupMember(
-                id: 'mem_${DateTime.now().microsecondsSinceEpoch}',
-                name: name,
-                username: name.toLowerCase().replaceAll(RegExp(r'\s+'), ''),
-                avatarColorValue: AppProvider.avatarColors[colorIdx],
-              );
-              if (_isSandbox) {
-                setState(() {
-                  _sandboxGroup = _sandboxGroup!.copyWith(
-                    members: [..._sandboxGroup!.members, member],
-                  );
-                });
-              } else {
-                await context
-                    .read<AppProvider>()
-                    .addMemberToGroup(group.id, member);
-              }
-              if (ctx.mounted) Navigator.pop(ctx);
-            },
-            child: const Text('Add'),
-          ),
-        ],
-      ),
+      isScrollControlled: true,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setSheetState) {
+            final currentGroup = _isSandbox
+                ? _sandboxGroup!
+                : (context.read<AppProvider>().getGroupById(group.id) ?? group);
+            final bottomInset = MediaQuery.viewInsetsOf(ctx).bottom;
+
+            return Padding(
+              padding: EdgeInsets.fromLTRB(20, 16, 20, 20 + bottomInset),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 40,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: AppTheme.borderSubtle,
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  const Text(
+                    'Manage Group Members',
+                    style: TextStyle(
+                      fontSize: 19,
+                      fontWeight: FontWeight.w700,
+                      color: Colors.white,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: addCtrl,
+                          textCapitalization: TextCapitalization.words,
+                          decoration: const InputDecoration(
+                            hintText: 'Add friend name (app not required)',
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      FilledButton(
+                        onPressed: () async {
+                          final name = addCtrl.text.trim();
+                          if (name.isEmpty) return;
+                          final colorIdx = currentGroup.members.length %
+                              AppProvider.avatarColors.length;
+                          final member = GroupMember(
+                            id: 'mem_${DateTime.now().microsecondsSinceEpoch}',
+                            name: name,
+                            username: name
+                                .toLowerCase()
+                                .replaceAll(RegExp(r'\s+'), ''),
+                            avatarColorValue: AppProvider.avatarColors[colorIdx],
+                          );
+                          if (_isSandbox) {
+                            setState(() {
+                              _sandboxGroup = _sandboxGroup!.copyWith(
+                                members: [..._sandboxGroup!.members, member],
+                              );
+                            });
+                          } else {
+                            await context
+                                .read<AppProvider>()
+                                .addMemberToGroup(group.id, member);
+                          }
+                          addCtrl.clear();
+                          setSheetState(() {});
+                        },
+                        child: const Text('Add'),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 300),
+                    child: ListView.separated(
+                      shrinkWrap: true,
+                      itemCount: currentGroup.members.length,
+                      separatorBuilder: (_, __) => const SizedBox(height: 8),
+                      itemBuilder: (_, i) {
+                        final m = currentGroup.members[i];
+                        return GlassCard(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 8),
+                          child: Row(
+                            children: [
+                              MemberAvatar(
+                                name: m.name,
+                                colorValue: m.avatarColorValue,
+                                size: 34,
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  m.name,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                    fontSize: 15,
+                                  ),
+                                ),
+                              ),
+                              IconButton(
+                                tooltip: 'Edit Name',
+                                icon: const Icon(Icons.edit_outlined,
+                                    size: 18, color: AppTheme.primaryLight),
+                                onPressed: () async {
+                                  final editCtrl =
+                                      TextEditingController(text: m.name);
+                                  final newName = await showDialog<String>(
+                                    context: ctx,
+                                    builder: (dCtx) => AlertDialog(
+                                      backgroundColor:
+                                          AppTheme.cardDarkElevated,
+                                      title: const Text('Edit Member Name'),
+                                      content: TextField(
+                                        controller: editCtrl,
+                                        textCapitalization:
+                                            TextCapitalization.words,
+                                        autofocus: true,
+                                        decoration: const InputDecoration(
+                                            labelText: 'Name'),
+                                      ),
+                                      actions: [
+                                        TextButton(
+                                          onPressed: () => Navigator.pop(dCtx),
+                                          child: const Text('Cancel'),
+                                        ),
+                                        FilledButton(
+                                          onPressed: () => Navigator.pop(
+                                              dCtx, editCtrl.text.trim()),
+                                          child: const Text('Save'),
+                                        ),
+                                      ],
+                                    ),
+                                  );
+                                  if (newName != null && newName.isNotEmpty) {
+                                    if (_isSandbox) {
+                                      setState(() {
+                                        _sandboxGroup = _sandboxGroup!.copyWith(
+                                          members: _sandboxGroup!.members
+                                              .map((x) => x.id == m.id
+                                                  ? x.copyWith(name: newName)
+                                                  : x)
+                                              .toList(),
+                                        );
+                                      });
+                                    } else if (ctx.mounted) {
+                                      await ctx
+                                          .read<AppProvider>()
+                                          .renameMemberInGroup(
+                                              group.id, m.id, newName);
+                                    }
+                                    setSheetState(() {});
+                                  }
+                                },
+                              ),
+                              if (currentGroup.members.length > 1)
+                                IconButton(
+                                  tooltip: 'Remove Member',
+                                  icon: const Icon(Icons.delete_outline_rounded,
+                                      size: 18, color: AppTheme.danger),
+                                  onPressed: () async {
+                                    if (_isSandbox) {
+                                      setState(() {
+                                        _sandboxGroup = _sandboxGroup!.copyWith(
+                                          members: _sandboxGroup!.members
+                                              .where((x) => x.id != m.id)
+                                              .toList(),
+                                        );
+                                      });
+                                    } else {
+                                      await ctx
+                                          .read<AppProvider>()
+                                          .removeMemberFromGroup(
+                                              group.id, m.id);
+                                    }
+                                    setSheetState(() {});
+                                  },
+                                ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
     );
   }
 
@@ -389,20 +543,20 @@ class _GroupDetailScreenState extends State<GroupDetailScreen>
             ),
           PopupMenuButton<String>(
             onSelected: (v) {
-              if (v == 'add_member') {
-                _showAddMemberDialog(group);
+              if (v == 'manage_members') {
+                _showManageMembersSheet(group);
               } else if (v == 'delete') {
                 _confirmDeleteGroup(group);
               }
             },
             itemBuilder: (_) => [
               const PopupMenuItem(
-                value: 'add_member',
+                value: 'manage_members',
                 child: Row(
                   children: [
-                    Icon(Icons.person_add_alt_1_rounded, size: 18),
+                    Icon(Icons.manage_accounts_rounded, size: 18),
                     SizedBox(width: 8),
-                    Text('Add Member'),
+                    Text('Manage Members'),
                   ],
                 ),
               ),

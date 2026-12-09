@@ -252,10 +252,13 @@ class _ProfileSyncScreenState extends State<ProfileSyncScreen> {
               onTap: () async {
                 final info = await UpdateService().checkForUpdate();
                 if (!context.mounted) return;
-                if (info == null) {
+                if (info == null || info.errorMessage != null) {
                   ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                        content: Text('Could not check updates (offline?)')),
+                    SnackBar(
+                      content: Text(
+                        info?.errorMessage ?? 'Could not check updates',
+                      ),
+                    ),
                   );
                 } else if (info.isUpdateAvailable) {
                   UpdateService().showUpdateDialog(context, info);

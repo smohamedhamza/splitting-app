@@ -12,6 +12,7 @@ class AppUpdateInfo {
   final String releaseNotes;
   final String downloadUrl;
   final String releaseUrl;
+  final String? errorMessage;
 
   const AppUpdateInfo({
     required this.isUpdateAvailable,
@@ -20,6 +21,7 @@ class AppUpdateInfo {
     required this.releaseNotes,
     required this.downloadUrl,
     required this.releaseUrl,
+    this.errorMessage,
   });
 }
 
@@ -59,7 +61,19 @@ class UpdateService {
           )
           .timeout(const Duration(seconds: 8));
 
-      if (response.statusCode != 200) return null;
+      if (response.statusCode != 200) {
+        return AppUpdateInfo(
+          isUpdateAvailable: false,
+          currentVersion: fullCurrent,
+          latestVersion: fullCurrent,
+          releaseNotes: '',
+          downloadUrl: _fallbackDownloadUrl,
+          releaseUrl: _fallbackReleaseUrl,
+          errorMessage: response.statusCode == 404
+              ? 'No published release found (or repo is private)'
+              : 'GitHub returned HTTP ${response.statusCode}',
+        );
+      }
 
       final data = jsonDecode(response.body) as Map<String, dynamic>;
       final rawTag = (data['tag_name'] as String? ?? '').trim();
@@ -91,8 +105,16 @@ class UpdateService {
         downloadUrl: downloadUrl,
         releaseUrl: releaseUrl,
       );
-    } catch (_) {
-      return null;
+    } catch (e) {
+      return AppUpdateInfo(
+        isUpdateAvailable: false,
+        currentVersion: '',
+        latestVersion: '',
+        releaseNotes: '',
+        downloadUrl: _fallbackDownloadUrl,
+        releaseUrl: _fallbackReleaseUrl,
+        errorMessage: 'Network error: $e',
+      );
     }
   }
 
