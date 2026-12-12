@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:math';
 import 'package:flutter/foundation.dart';
 import '../models/estimated_budget_item.dart';
@@ -442,6 +443,47 @@ class AppProvider extends ChangeNotifier {
     _syncConfig = config;
     await _storage.saveSyncConfig(config);
     notifyListeners();
+  }
+
+  String exportFullBackup() {
+    final payload = {
+      'profile': _profile?.toJson(),
+      'friends': _friends.map((f) => f.toJson()).toList(),
+      'groups': _groups.map((g) => g.toJson()).toList(),
+    };
+    return 'SPLB1:${base64Url.encode(utf8.encode(jsonEncode(payload)))}';
+  }
+
+  Future<bool> importFullBackup(String code) async {
+    try {
+      final trimmed = code.trim();
+      if (!trimmed.startsWith('SPLB1:')) return false;
+      final b64 =
+          trimmed.substring(6).replaceAll(RegExp(r'\s+'), '');
+      final raw = utf8.decode(base64Url.decode(base64Url.normalize(b64)));
+      final map = jsonDecode(raw) as Map<String, dynamic>;
+
+      if (map['profile'] != null) {
+        _profile = UserProfile.fromJson(map['profile'] as Map<String, dynamic>);
+        await _storage.saveProfile(_profile!);
+      }
+      if (map['friends'] != null) {
+        _friends = (map['friends'] as List<dynamic>)
+            .map((e) => Friend.fromJson(e as Map<String, dynamic>))
+            .toList();
+        await _storage.saveFriends(_friends);
+      }
+      if (map['groups'] != null) {
+        _groups = (map['groups'] as List<dynamic>)
+            .map((e) => SplitGroup.fromJson(e as Map<String, dynamic>))
+            .toList();
+        await _storage.saveGroups(_groups);
+      }
+      notifyListeners();
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   /// Builds an in-memory 5-friend trip sandbox matching the Room Advance

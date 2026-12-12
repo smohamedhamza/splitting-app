@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:archive/archive.dart';
 import 'package:http/http.dart' as http;
 import '../models/friend_request.dart';
 import '../models/split_group.dart';
@@ -27,12 +28,18 @@ class SyncService {
   }
 
   /// Decodes a shareable group sync code back into a [SplitGroup].
+  /// Supports both plain UTF-8 Base64Url and legacy GZip-compressed SPL1 codes.
   static SplitGroup? importGroupCode(String code) {
     try {
       final trimmed = code.trim();
       if (!trimmed.startsWith(_syncPrefix)) return null;
-      final b64 = trimmed.substring(_syncPrefix.length);
-      final jsonBytes = base64Url.decode(b64);
+      final b64 = trimmed.substring(_syncPrefix.length).replaceAll(RegExp(r'\s+'), '');
+      final rawBytes = base64Url.decode(base64Url.normalize(b64));
+      List<int> jsonBytes = rawBytes;
+      // GZip magic header is 0x1f, 0x8b
+      if (rawBytes.length >= 2 && rawBytes[0] == 0x1f && rawBytes[1] == 0x8b) {
+        jsonBytes = GZipDecoder().decodeBytes(rawBytes);
+      }
       final map = jsonDecode(utf8.decode(jsonBytes)) as Map<String, dynamic>;
       return SplitGroup.fromJson(map);
     } catch (_) {

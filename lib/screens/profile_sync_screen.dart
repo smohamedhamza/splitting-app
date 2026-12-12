@@ -283,8 +283,97 @@ create table if not exists splitty_friend_requests (
                       );
                     }
                   },
-                ),
+                ],
               ),
+            ),
+          const SizedBox(height: 16),
+          GlassCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Backup & Restore All Data',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  'Copy a full backup of your profile, friends, and all groups before switching phones.',
+                  style: TextStyle(fontSize: 12, color: AppTheme.textMuted),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () {
+                          final code = context
+                              .read<AppProvider>()
+                              .exportFullBackup();
+                          Clipboard.setData(ClipboardData(text: code));
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                                content: Text('Full backup code copied!')),
+                          );
+                        },
+                        icon: const Icon(Icons.copy_rounded, size: 16),
+                        label: const Text('Copy Backup'),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: FilledButton.icon(
+                        onPressed: () {
+                          final ctrl = TextEditingController();
+                          showDialog(
+                            context: context,
+                            builder: (dCtx) => AlertDialog(
+                              backgroundColor: AppTheme.cardDarkElevated,
+                              title: const Text('Restore Backup'),
+                              content: TextField(
+                                controller: ctrl,
+                                maxLines: 3,
+                                minLines: 1,
+                                decoration: const InputDecoration(
+                                  hintText: 'Paste SPLB1:... backup code',
+                                ),
+                              ),
+                              actions: [
+                                TextButton(
+                                  onPressed: () => Navigator.pop(dCtx),
+                                  child: const Text('Cancel'),
+                                ),
+                                FilledButton(
+                                  onPressed: () async {
+                                    final ok = await context
+                                        .read<AppProvider>()
+                                        .importFullBackup(ctrl.text);
+                                    if (dCtx.mounted) Navigator.pop(dCtx);
+                                    if (context.mounted) {
+                                      ScaffoldMessenger.of(context)
+                                          .showSnackBar(
+                                        SnackBar(
+                                          content: Text(ok
+                                              ? 'All data restored!'
+                                              : 'Invalid backup code'),
+                                        ),
+                                      );
+                                    }
+                                  },
+                                  child: const Text('Restore'),
+                                ),
+                              ],
+                            ),
+                          );
+                        },
+                        icon: const Icon(Icons.restore_rounded, size: 16),
+                        label: const Text('Restore'),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
         ],
       ),
     );

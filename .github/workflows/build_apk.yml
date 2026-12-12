@@ -16,6 +16,11 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: 'stable'
+      - name: Cache Android debug keystore for consistent APK signing
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: splitty-android-keystore-v1
       - run: flutter create . --platforms=android,web --project-name splitty
       - name: Ensure Android permissions in main manifest
         run: |
