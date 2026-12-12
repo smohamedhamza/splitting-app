@@ -1,9 +1,12 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../theme/app_theme.dart';
+import 'apk_installer_stub.dart'
+    if (dart.library.io) 'apk_installer_io.dart' as installer;
 
 class AppUpdateInfo {
   final bool isUpdateAvailable;
@@ -43,6 +46,8 @@ class UpdateService {
   bool _hasCheckedOnStartup = false;
 
   Future<AppUpdateInfo?> checkForUpdate() async {
+    if (kIsWeb) return null;
+
     try {
       final packageInfo = await PackageInfo.fromPlatform();
       final currentVersion = packageInfo.version.trim();
@@ -59,7 +64,7 @@ class UpdateService {
               'User-Agent': 'Splitty-App',
             },
           )
-          .timeout(const Duration(seconds: 8));
+          .timeout(const Duration(seconds: 10));
 
       if (response.statusCode != 200) {
         return AppUpdateInfo(
@@ -143,7 +148,7 @@ class UpdateService {
   }
 
   Future<void> checkAndShowPromptOnStartup(BuildContext context) async {
-    if (_hasCheckedOnStartup) return;
+    if (kIsWeb || _hasCheckedOnStartup) return;
     _hasCheckedOnStartup = true;
 
     await Future.delayed(const Duration(seconds: 2));
@@ -160,24 +165,27 @@ class UpdateService {
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: AppTheme.cardDarkElevated,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(24),
+          side: const BorderSide(color: AppTheme.borderSubtle, width: 1.2),
+        ),
         title: Row(
           children: [
             Container(
               padding: const EdgeInsets.all(8),
               decoration: BoxDecoration(
-                color: AppTheme.primary.withValues(alpha: 0.2),
+                color: AppTheme.success.withValues(alpha: 0.16),
                 borderRadius: BorderRadius.circular(12),
               ),
               child: const Icon(
-                Icons.system_update_rounded,
-                color: AppTheme.primaryLight,
+                Icons.rocket_launch_rounded,
+                color: AppTheme.success,
               ),
             ),
             const SizedBox(width: 12),
             const Expanded(
               child: Text(
-                'Update Available',
+                'Update Available!',
                 style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
               ),
             ),
@@ -206,21 +214,39 @@ class UpdateService {
               ),
               const SizedBox(height: 14),
               const Text(
-                'What\'s New',
+                'WHAT\'S NEW',
                 style: TextStyle(
-                  fontSize: 13,
+                  fontSize: 11,
                   fontWeight: FontWeight.w700,
-                  color: AppTheme.textMuted,
+                  letterSpacing: 1,
+                  color: AppTheme.primaryLight,
                 ),
               ),
               const SizedBox(height: 6),
-              Text(
-                info.releaseNotes,
-                style: const TextStyle(
-                  fontSize: 13,
-                  color: AppTheme.textPrimary,
-                  height: 1.4,
+              Container(
+                width: double.maxFinite,
+                constraints: const BoxConstraints(maxHeight: 170),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: AppTheme.bgDark,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: AppTheme.borderSubtle),
                 ),
+                child: SingleChildScrollView(
+                  child: Text(
+                    info.releaseNotes,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppTheme.textPrimary,
+                      height: 1.4,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'Your groups, friends, and balances stay 100% safe.',
+                style: TextStyle(fontSize: 11, color: AppTheme.textMuted),
               ),
             ],
           ),
@@ -231,17 +257,120 @@ class UpdateService {
             child: const Text('Later'),
           ),
           FilledButton.icon(
-            style: FilledButton.styleFrom(backgroundColor: AppTheme.primary),
-            onPressed: () async {
+            style: FilledButton.styleFrom(
+              backgroundColor: AppTheme.success,
+              foregroundColor: Colors.black,
+            ),
+            onPressed: () {
               Navigator.pop(ctx);
-              final uri = Uri.parse(info.downloadUrl);
-              await launchUrl(uri, mode: LaunchMode.externalApplication);
+              showDialog(
+                context: context,
+                barrierDismissible: false,
+                builder: (_) => _InAppDownloadDialog(info: info),
+              );
             },
             icon: const Icon(Icons.download_rounded, size: 18),
-            label: const Text('Update Now'),
+            label: const Text('Download & Update'),
           ),
         ],
       ),
+    );
+  }
+}
+
+class _InAppDownloadDialog extends StatefulWidget {
+  final AppUpdateInfo info;
+
+  const _InAppDownloadDialog({required this.info});
+
+  @override
+  State<_InAppDownloadDialog> createState() => _InAppDownloadDialogState();
+}
+
+class _InAppDownloadDialogState extends State<_InAppDownloadDialog> {
+  double _progress = 0.0;
+  String _status = 'Preparing update...';
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _runDownload();
+  }
+
+  Future<void> _runDownload() async {
+    try {
+      await installer.downloadAndInstallApk(
+        url: widget.info.downloadUrl,
+        version: widget.info.latestVersion,
+        onProgress: (p, s) {
+          if (!mounted) return;
+          setState(() {
+            _progress = p;
+            _status = s;
+          });
+        },
+      );
+      if (mounted) Navigator.pop(context);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _error = e.toString());
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      backgroundColor: AppTheme.cardDarkElevated,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+      title: Text(
+        _error != null ? 'Update Failed' : 'Updating Splitty',
+        style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+      ),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (_error == null) ...[
+            Text(
+              _status,
+              style: const TextStyle(fontSize: 13, color: AppTheme.textMuted),
+            ),
+            const SizedBox(height: 14),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(6),
+              child: LinearProgressIndicator(
+                value: _progress > 0 ? _progress : null,
+                minHeight: 8,
+                backgroundColor: AppTheme.inputBg,
+                valueColor: const AlwaysStoppedAnimation(AppTheme.success),
+              ),
+            ),
+          ] else
+            Text(
+              'Could not install in-app: $_error',
+              style: const TextStyle(fontSize: 13, color: AppTheme.danger),
+            ),
+        ],
+      ),
+      actions: [
+        if (_error != null) ...[
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Close'),
+          ),
+          FilledButton(
+            onPressed: () async {
+              Navigator.pop(context);
+              await launchUrl(
+                Uri.parse(widget.info.downloadUrl),
+                mode: LaunchMode.externalApplication,
+              );
+            },
+            child: const Text('Open in Browser'),
+          ),
+        ],
+      ],
     );
   }
 }

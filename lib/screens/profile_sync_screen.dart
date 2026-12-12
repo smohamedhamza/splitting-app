@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -28,6 +29,16 @@ class _ProfileSyncScreenState extends State<ProfileSyncScreen> {
   payload jsonb not null,
   version int default 1,
   updated_at timestamptz default now()
+);
+
+create table if not exists splitty_friend_requests (
+  id text primary key,
+  from_name text not null,
+  from_username text not null,
+  from_email text default '',
+  to_username text not null,
+  status text default 'pending',
+  created_at timestamptz default now()
 );''';
 
   @override
@@ -235,8 +246,9 @@ class _ProfileSyncScreenState extends State<ProfileSyncScreen> {
             ),
           ),
           const SizedBox(height: 16),
-          GlassCard(
-            child: ListTile(
+          if (!kIsWeb)
+            GlassCard(
+              child: ListTile(
               contentPadding: EdgeInsets.zero,
               leading: const CircleAvatar(
                 backgroundColor: AppTheme.cardDarkElevated,
@@ -252,27 +264,27 @@ class _ProfileSyncScreenState extends State<ProfileSyncScreen> {
               onTap: () async {
                 final info = await UpdateService().checkForUpdate();
                 if (!context.mounted) return;
-                if (info == null || info.errorMessage != null) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text(
-                        info?.errorMessage ?? 'Could not check updates',
-                      ),
-                    ),
-                  );
-                } else if (info.isUpdateAvailable) {
-                  UpdateService().showUpdateDialog(context, info);
-                } else {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text(
-                          'You are on the latest version (v${info.currentVersion})'),
-                    ),
-                  );
-                }
-              },
-            ),
-          ),
+                    if (info == null || info.errorMessage != null) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            info?.errorMessage ?? 'Could not check updates',
+                          ),
+                        ),
+                      );
+                    } else if (info.isUpdateAvailable) {
+                      UpdateService().showUpdateDialog(context, info);
+                    } else {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                              'You are on the latest version (v${info.currentVersion})'),
+                        ),
+                      );
+                    }
+                  },
+                ),
+              ),
         ],
       ),
     );

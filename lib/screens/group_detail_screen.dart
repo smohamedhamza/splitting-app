@@ -69,6 +69,28 @@ class _GroupDetailScreenState extends State<GroupDetailScreen>
     );
   }
 
+  void _openEditExpense(SplitGroup group, Expense expense) {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => AddExpenseSheet(
+        group: group,
+        existingExpense: expense,
+        onCustomSave: _isSandbox
+            ? (updated) async {
+                setState(() {
+                  _sandboxGroup = _sandboxGroup!.copyWith(
+                    expenses: _sandboxGroup!.expenses
+                        .map((e) => e.id == updated.id ? updated : e)
+                        .toList(),
+                  );
+                });
+              }
+            : null,
+      ),
+    );
+  }
+
   void _openAddBudget(SplitGroup group) {
     showModalBottomSheet(
       context: context,
@@ -693,6 +715,7 @@ class _GroupDetailScreenState extends State<GroupDetailScreen>
                   myId: myId,
                   onAddPayment: (exp) =>
                       _showAddPartialPaymentDialog(group, exp),
+                  onEdit: (exp) => _openEditExpense(group, exp),
                   onDelete: (expId) {
                     if (_isSandbox) {
                       setState(() {
@@ -809,12 +832,14 @@ class _ExpensesTab extends StatelessWidget {
   final SplitGroup group;
   final String? myId;
   final void Function(Expense) onAddPayment;
+  final void Function(Expense) onEdit;
   final void Function(String) onDelete;
 
   const _ExpensesTab({
     required this.group,
     required this.myId,
     required this.onAddPayment,
+    required this.onEdit,
     required this.onDelete,
   });
 
@@ -856,6 +881,7 @@ class _ExpensesTab extends StatelessWidget {
             : '';
 
         return GlassCard(
+          onTap: () => onEdit(exp),
           padding: const EdgeInsets.all(14),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -932,13 +958,34 @@ class _ExpensesTab extends StatelessWidget {
                     icon: const Icon(Icons.more_vert_rounded,
                         size: 18, color: AppTheme.textMuted),
                     onSelected: (v) {
-                      if (v == 'delete') onDelete(exp.id);
+                      if (v == 'edit') {
+                        onEdit(exp);
+                      } else if (v == 'delete') {
+                        onDelete(exp.id);
+                      }
                     },
                     itemBuilder: (_) => [
                       const PopupMenuItem(
+                        value: 'edit',
+                        child: Row(
+                          children: [
+                            Icon(Icons.edit_outlined, size: 18),
+                            SizedBox(width: 8),
+                            Text('Edit'),
+                          ],
+                        ),
+                      ),
+                      const PopupMenuItem(
                         value: 'delete',
-                        child: Text('Delete',
-                            style: TextStyle(color: AppTheme.danger)),
+                        child: Row(
+                          children: [
+                            Icon(Icons.delete_outline_rounded,
+                                size: 18, color: AppTheme.danger),
+                            SizedBox(width: 8),
+                            Text('Delete',
+                                style: TextStyle(color: AppTheme.danger)),
+                          ],
+                        ),
                       ),
                     ],
                   ),

@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import '../models/estimated_budget_item.dart';
 import '../models/expense.dart';
 import '../models/friend.dart';
+import '../models/friend_request.dart';
 import '../models/group_member.dart';
 import '../models/split_calculator.dart';
 import '../models/split_group.dart';
@@ -15,6 +16,7 @@ class AppProvider extends ChangeNotifier {
 
   UserProfile? _profile;
   List<Friend> _friends = [];
+  List<FriendRequest> _incomingRequests = [];
   List<SplitGroup> _groups = [];
   SyncConfig _syncConfig = const SyncConfig();
   bool _isLoaded = false;
@@ -23,6 +25,10 @@ class AppProvider extends ChangeNotifier {
 
   UserProfile? get profile => _profile;
   List<Friend> get friends => List.unmodifiable(_friends);
+  List<FriendRequest> get incomingRequests =>
+      List.unmodifiable(_incomingRequests
+          .where((r) => r.status == FriendRequestStatus.pending)
+          .toList());
   List<SplitGroup> get groups => List.unmodifiable(_groups);
   SyncConfig get syncConfig => _syncConfig;
   bool get isLoaded => _isLoaded;
@@ -43,10 +49,12 @@ class AppProvider extends ChangeNotifier {
   Future<void> loadFromStorage() async {
     _profile = await _storage.loadProfile();
     _friends = await _storage.loadFriends();
+    _incomingRequests = await _storage.loadFriendRequests();
     _groups = await _storage.loadGroups();
     _syncConfig = await _storage.loadSyncConfig();
     _isLoaded = true;
     notifyListeners();
+    refreshFriendRequests();
   }
 
   String _generateId(String prefix) {
@@ -91,19 +99,99 @@ class AppProvider extends ChangeNotifier {
     String username = '',
     String email = '',
   }) async {
+    final cleanUsername = username.trim().replaceAll('@', '');
     final color = avatarColors[_friends.length % avatarColors.length];
     final friend = Friend(
       id: _generateId('frd'),
       name: name.trim(),
-      username: username.trim().replaceAll('@', ''),
+      username: cleanUsername,
       email: email.trim(),
       avatarColorValue: color,
+      isLinked: cleanUsername.isEmpty,
       addedAt: DateTime.now(),
     );
     _friends = [..._friends, friend];
     await _storage.saveFriends(_friends);
+
+    if (cleanUsername.isNotEmpty && _profile != null) {
+      final req = FriendRequest(
+        id: _generateId('req'),
+        fromName: _profile!.name,
+        fromUsername: _profile!.username,
+        fromEmail: _profile!.email,
+        toUsername: cleanUsername,
+        createdAt: DateTime.now(),
+      );
+      await SyncService.sendFriendRequest(req, _syncConfig);
+    }
+
     notifyListeners();
     return friend;
+  }
+
+  Future<void> refreshFriendRequests() async {
+    if (_profile == null || !_syncConfig.isConfigured) return;
+    final fetched = await SyncService.fetchIncomingFriendRequests(
+      _profile!.username,
+      _syncConfig,
+    );
+    if (fetched.isNotEmpty) {
+      _incomingRequests = fetched;
+      await _storage.saveFriendRequests(_incomingRequests);
+      notifyListeners();
+    }
+  }
+
+  Future<void> acceptFriendRequest(FriendRequest request) async {
+    _incomingRequests = _incomingRequests
+        .map((r) => r.id == request.id
+            ? r.copyWith(status: FriendRequestStatus.accepted)
+            : r)
+        .toList();
+    await _storage.saveFriendRequests(_incomingRequests);
+
+    final alreadyFriend = _friends.any((f) =>
+        f.username.toLowerCase() == request.fromUsername.toLowerCase() &&
+        request.fromUsername.isNotEmpty);
+
+    if (!alreadyFriend) {
+      final color = avatarColors[_friends.length % avatarColors.length];
+      _friends = [
+        ..._friends,
+        Friend(
+          id: _generateId('frd'),
+          name: request.fromName,
+          username: request.fromUsername,
+          email: request.fromEmail,
+          avatarColorValue: color,
+          isLinked: true,
+          addedAt: DateTime.now(),
+        ),
+      ];
+      await _storage.saveFriends(_friends);
+    }
+
+    notifyListeners();
+    await SyncService.respondToFriendRequest(
+      request.id,
+      FriendRequestStatus.accepted,
+      _syncConfig,
+    );
+  }
+
+  Future<void> declineFriendRequest(FriendRequest request) async {
+    _incomingRequests = _incomingRequests
+        .map((r) => r.id == request.id
+            ? r.copyWith(status: FriendRequestStatus.declined)
+            : r)
+        .toList();
+    await _storage.saveFriendRequests(_incomingRequests);
+    notifyListeners();
+    await SyncService.respondToFriendRequest(
+      request.id,
+      FriendRequestStatus.declined,
+      _syncConfig,
+    );
   }
 
   Future<void> removeFriend(String friendId) async {

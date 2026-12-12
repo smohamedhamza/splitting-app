@@ -17,17 +17,18 @@ jobs:
         with:
           channel: 'stable'
       - run: flutter create . --platforms=android,web --project-name splitty
-      - name: Ensure Android INTERNET permission in main manifest
+      - name: Ensure Android permissions in main manifest
         run: |
           MANIFEST="android/app/src/main/AndroidManifest.xml"
           if ! grep -q "android.permission.INTERNET" "$MANIFEST"; then
-            sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET"/>\n    <application|' "$MANIFEST"
+            sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET"/>\n    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>\n    <application|' "$MANIFEST"
           fi
       - run: flutter pub get
       - run: dart run flutter_launcher_icons
       - run: flutter test
       - run: flutter build apk --release --build-number=${{ github.run_number }}
       - run: cp build/app/outputs/flutter-apk/app-release.apk Splitty.apk
+      - run: flutter build web --release --base-href "/splitting-app/"
       - uses: actions/upload-artifact@v4
         with:
           name: splitty-release-apk
@@ -39,3 +40,7 @@ jobs:
           files: Splitty.apk
           make_latest: true
           generate_release_notes: true
+      - uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./build/web

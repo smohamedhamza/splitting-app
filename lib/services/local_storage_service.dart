@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/friend.dart';
+import '../models/friend_request.dart';
 import '../models/split_group.dart';
 import '../models/user_profile.dart';
 
@@ -48,6 +49,7 @@ class SyncConfig {
 class LocalStorageService {
   static const _keyProfile = 'splitty_profile_v1';
   static const _keyFriends = 'splitty_friends_v1';
+  static const _keyFriendRequests = 'splitty_friend_requests_v1';
   static const _keyGroups = 'splitty_groups_v1';
   static const _keySyncConfig = 'splitty_sync_config_v1';
 
@@ -86,6 +88,28 @@ class LocalStorageService {
     await prefs.setString(
       _keyFriends,
       jsonEncode(friends.map((f) => f.toJson()).toList()),
+    );
+  }
+
+  Future<List<FriendRequest>> loadFriendRequests() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_keyFriendRequests);
+    if (raw == null || raw.isEmpty) return [];
+    try {
+      final list = jsonDecode(raw) as List<dynamic>;
+      return list
+          .map((e) => FriendRequest.fromJson(e as Map<String, dynamic>))
+          .toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  Future<void> saveFriendRequests(List<FriendRequest> requests) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      _keyFriendRequests,
+      jsonEncode(requests.map((r) => r.toJson()).toList()),
     );
   }
 

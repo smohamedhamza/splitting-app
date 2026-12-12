@@ -10,12 +10,14 @@ import '../theme/app_theme.dart';
 class AddExpenseSheet extends StatefulWidget {
   final SplitGroup group;
   final TransactionKind initialKind;
+  final Expense? existingExpense;
   final Future<void> Function(Expense)? onCustomSave;
 
   const AddExpenseSheet({
     super.key,
     required this.group,
     this.initialKind = TransactionKind.expense,
+    this.existingExpense,
     this.onCustomSave,
   });
 
@@ -54,9 +56,11 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
   @override
   void initState() {
     super.initState();
-    _kind = widget.initialKind;
+    final existing = widget.existingExpense;
     final myId = context.read<AppProvider>().profile?.id;
     final members = widget.group.members;
+
+    _kind = existing?.kind ?? widget.initialKind;
     _singlePayerId = members.any((m) => m.id == myId)
         ? myId!
         : (members.isNotEmpty ? members.first.id : '');
@@ -69,6 +73,38 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
     for (final m in members) {
       _multiPayerCtrls[m.id] = TextEditingController();
       _weightCtrls[m.id] = TextEditingController(text: '1');
+    }
+
+    if (existing != null) {
+      _titleCtrl.text = existing.title;
+      _noteCtrl.text = existing.note;
+      if (_categories.contains(existing.category)) {
+        _category = existing.category;
+      }
+      _selectedDateTime = existing.createdAt;
+      _splitType = existing.splitType;
+      _involvedIds = existing.involvedMemberIds.toSet();
+      _recipientId = existing.recipientMemberId ?? _recipientId;
+
+      if (existing.expectedTotalAmount != null) {
+        _isPartialBill = true;
+        _expectedTotalCtrl.text =
+            existing.expectedTotalAmount!.toStringAsFixed(0);
+      }
+
+      if (existing.payers.length > 1 && existing.kind == TransactionKind.expense) {
+        _multiPayerMode = true;
+        for (final p in existing.payers) {
+          _multiPayerCtrls[p.memberId]?.text = p.amount.toString();
+        }
+      } else if (existing.payers.isNotEmpty) {
+        _singlePayerId = existing.payers.first.memberId;
+        _amountCtrl.text = existing.payers.first.amount.toString();
+      }
+
+      existing.customWeights.forEach((memberId, weight) {
+        _weightCtrls[memberId]?.text = weight.toString();
+      });
     }
   }
 
@@ -229,8 +265,9 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
         ? double.tryParse(_expectedTotalCtrl.text.trim())
         : null;
 
+    final existing = widget.existingExpense;
     final expense = Expense(
-      id: 'exp_${now.microsecondsSinceEpoch}',
+      id: existing?.id ?? 'exp_${now.microsecondsSinceEpoch}',
       title: _titleCtrl.text.trim().isEmpty ? defaultTitle : _titleCtrl.text.trim(),
       category: _kind == TransactionKind.transfer ? 'Transfer' : _category,
       kind: _kind,
@@ -244,13 +281,15 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
           : _involvedIds.toList(),
       customWeights: _splitType == SplitType.equal ? {} : _currentWeights,
       note: _noteCtrl.text.trim(),
-      createdByMemberId: myId,
+      createdByMemberId: existing?.createdByMemberId ?? myId,
       createdAt: _selectedDateTime,
       updatedAt: now,
     );
 
     if (widget.onCustomSave != null) {
       await widget.onCustomSave!(expense);
+    } else if (existing != null) {
+      await context.read<AppProvider>().updateExpense(widget.group.id, expense);
     } else {
       await context.read<AppProvider>().addExpense(widget.group.id, expense);
     }
@@ -687,9 +726,11 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
                 ),
                 onPressed: _save,
                 child: Text(
-                  _kind == TransactionKind.transfer
-                      ? 'Save Friend Payment'
-                      : 'Save Expense',
+                  widget.existingExpense != null
+                      ? 'Save Changes'
+                      : (_kind == TransactionKind.transfer
+                          ? 'Save Friend Payment'
+                          : 'Save Expense'),
                   style: const TextStyle(
                       fontSize: 15, fontWeight: FontWeight.w700),
                 ),
