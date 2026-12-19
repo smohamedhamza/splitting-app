@@ -283,9 +283,8 @@ create table if not exists splitty_friend_requests (
                       );
                     }
                   },
-                ],
+                ),
               ),
-            ),
           const SizedBox(height: 16),
           GlassCard(
             child: Column(
