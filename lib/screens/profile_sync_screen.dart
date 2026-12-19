@@ -138,11 +138,6 @@ create table if not exists splitty_friend_requests (
                     ],
                   ),
                 ),
-                const Chip(
-                  avatar: Icon(Icons.lock_rounded,
-                      size: 14, color: AppTheme.success),
-                  label: Text('Local Cache', style: TextStyle(fontSize: 11)),
-                ),
               ],
             ),
           ),
@@ -223,16 +218,55 @@ create table if not exists splitty_friend_requests (
               ),
           const SizedBox(height: 16),
           GlassCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            child: ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const CircleAvatar(
+                backgroundColor: AppTheme.cardDarkElevated,
+                child: Icon(Icons.storage_rounded, color: AppTheme.secondary),
+              ),
+              title: const Text('Reload Local Cache'),
+              subtitle: const Text(
+                'Check phone storage for any saved groups & friends',
+                style: TextStyle(fontSize: 12, color: AppTheme.textMuted),
+              ),
+              trailing: const Icon(Icons.refresh_rounded),
+              onTap: () async {
+                final provider = context.read<AppProvider>();
+                await provider.loadFromStorage();
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        'Loaded ${provider.groups.length} group(s) and ${provider.friends.length} friend(s) from local cache',
+                      ),
+                    ),
+                  );
+                }
+              },
+            ),
+          ),
+          const SizedBox(height: 16),
+          GlassCard(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+            child: ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              childrenPadding: const EdgeInsets.only(bottom: 12),
+              leading: const CircleAvatar(
+                backgroundColor: AppTheme.cardDarkElevated,
+                child: Icon(Icons.phonelink_setup_rounded,
+                    color: AppTheme.textMuted),
+              ),
+              title: const Text(
+                'Switching Phones? (Backup & Restore)',
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+              ),
+              subtitle: const Text(
+                'Only needed when moving all data to a new phone',
+                style: TextStyle(fontSize: 12, color: AppTheme.textMuted),
+              ),
               children: [
                 const Text(
-                  'Backup & Restore All Data',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-                ),
-                const SizedBox(height: 4),
-                const Text(
-                  'Copy a full backup of your profile, friends, and all groups before switching phones.',
+                  'Copy your full SPLB1 backup code on your old phone, then paste it under Restore on your new phone.',
                   style: TextStyle(fontSize: 12, color: AppTheme.textMuted),
                 ),
                 const SizedBox(height: 12),
