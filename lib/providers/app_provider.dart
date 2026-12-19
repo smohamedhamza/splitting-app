@@ -425,15 +425,101 @@ class AppProvider extends ChangeNotifier {
   }
 
   Future<void> _upsertImportedGroup(SplitGroup imported) async {
+    var groupToSave = imported;
+    final me = _profile;
+    if (me != null && !imported.members.any((m) => m.id == me.id)) {
+      // Match existing member by username, email, or name so balances link to "You"
+      final match = imported.members.where((m) {
+        if (me.username.isNotEmpty &&
+            m.username.toLowerCase() == me.username.toLowerCase()) {
+          return true;
+        }
+        if (me.email.isNotEmpty &&
+            m.email.toLowerCase() == me.email.toLowerCase()) {
+          return true;
+        }
+        return m.name.toLowerCase() == me.name.toLowerCase();
+      }).firstOrNull;
+
+      if (match != null) {
+        final oldId = match.id;
+        final newId = me.id;
+        String remap(String id) => id == oldId ? newId : id;
+
+        groupToSave = imported.copyWith(
+          members: imported.members
+              .map((m) => m.id == oldId
+                  ? m.copyWith(
+                      name: me.name,
+                      username: me.username,
+                      email: me.email,
+                    )
+                  : m)
+              .toList(),
+          expenses: imported.expenses.map((e) {
+            return Expense(
+              id: e.id,
+              title: e.title,
+              category: e.category,
+              kind: e.kind,
+              payers: e.payers
+                  .map((p) => p.copyWith(memberId: remap(p.memberId)))
+                  .toList(),
+              expectedTotalAmount: e.expectedTotalAmount,
+              recipientMemberId: e.recipientMemberId != null
+                  ? remap(e.recipientMemberId!)
+                  : null,
+              splitType: e.splitType,
+              involvedMemberIds: e.involvedMemberIds.map(remap).toList(),
+              customWeights: e.customWeights
+                  .map((k, v) => MapEntry(remap(k), v)),
+              budgetItemId: e.budgetItemId,
+              note: e.note,
+              createdByMemberId: remap(e.createdByMemberId),
+              createdAt: e.createdAt,
+              updatedAt: e.updatedAt,
+            );
+          }).toList(),
+          budgetItems: imported.budgetItems.map((b) {
+            return EstimatedBudgetItem(
+              id: b.id,
+              title: b.title,
+              category: b.category,
+              estimatedAmount: b.estimatedAmount,
+              splitType: b.splitType,
+              involvedMemberIds: b.involvedMemberIds.map(remap).toList(),
+              customWeights: b.customWeights
+                  .map((k, v) => MapEntry(remap(k), v)),
+              note: b.note,
+              createdAt: b.createdAt,
+            );
+          }).toList(),
+        );
+        // Note: copyWith creates new GroupMember with oldId unless we construct it:
+        final fixedMembers = groupToSave.members
+            .map((m) => m.id == oldId
+                ? GroupMember(
+                    id: newId,
+                    name: me.name,
+                    username: me.username,
+                    email: me.email,
+                    avatarColorValue: me.avatarColorValue,
+                  )
+                : m)
+            .toList();
+        groupToSave = groupToSave.copyWith(members: fixedMembers);
+      }
+    }
+
     final idx = _groups.indexWhere(
-      (g) => g.id == imported.id || g.inviteCode == imported.inviteCode,
+      (g) => g.id == groupToSave.id || g.inviteCode == groupToSave.inviteCode,
     );
     if (idx >= 0) {
       final copy = List<SplitGroup>.from(_groups);
-      copy[idx] = imported;
+      copy[idx] = groupToSave;
       _groups = copy;
     } else {
-      _groups = [imported, ..._groups];
+      _groups = [groupToSave, ..._groups];
     }
     await _storage.saveGroups(_groups);
     notifyListeners();
