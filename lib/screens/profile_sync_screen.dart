@@ -24,7 +24,14 @@ class _ProfileSyncScreenState extends State<ProfileSyncScreen> {
   late TextEditingController _supabaseKeyCtrl;
   bool _autoSync = false;
 
-  static const _sqlSnippet = '''create table if not exists splitty_groups (
+  static const _sqlSnippet = '''create table if not exists splitty_users (
+  username text primary key,
+  name text not null,
+  email text default '',
+  updated_at timestamptz default now()
+);
+
+create table if not exists splitty_groups (
   invite_code text primary key,
   payload jsonb not null,
   version int default 1,
@@ -170,77 +177,6 @@ create table if not exists splitty_friend_requests (
                     onPressed: _saveProfile,
                     child: const Text('Save Profile'),
                   ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 16),
-          GlassCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Row(
-                  children: [
-                    Icon(Icons.cloud_sync_rounded,
-                        color: AppTheme.secondary, size: 20),
-                    SizedBox(width: 8),
-                    Text(
-                      'Live Group Sync (Optional Supabase)',
-                      style:
-                          TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                const Text(
-                  'Your data always stays cached on your phone. Connect a free Supabase project so friends in the same group get automatic updates.',
-                  style: TextStyle(fontSize: 12, color: AppTheme.textMuted),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _supabaseUrlCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Supabase Project URL',
-                    hintText: 'https://xxxx.supabase.co',
-                  ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: _supabaseKeyCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Supabase Anon Key',
-                  ),
-                ),
-                SwitchListTile.adaptive(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Auto-sync group edits'),
-                  value: _autoSync,
-                  onChanged: (v) => setState(() => _autoSync = v),
-                ),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: () {
-                          Clipboard.setData(
-                              const ClipboardData(text: _sqlSnippet));
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                                content: Text('Supabase SQL copied!')),
-                          );
-                        },
-                        icon: const Icon(Icons.code_rounded, size: 16),
-                        label: const Text('Copy Table SQL'),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: FilledButton(
-                        onPressed: _saveSyncConfig,
-                        child: const Text('Save Sync'),
-                      ),
-                    ),
-                  ],
                 ),
               ],
             ),

@@ -215,14 +215,49 @@ class _GroupDetailScreenState extends State<GroupDetailScreen>
                               ),
                               const SizedBox(width: 10),
                               Expanded(
-                                child: Text(
-                                  m.name,
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w600,
-                                    fontSize: 15,
-                                  ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      m.name,
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w600,
+                                        fontSize: 15,
+                                      ),
+                                    ),
+                                    if (m.username.isNotEmpty)
+                                      Text(
+                                        '@${m.username}',
+                                        style: const TextStyle(
+                                          fontSize: 11,
+                                          color: AppTheme.secondary,
+                                        ),
+                                      ),
+                                  ],
                                 ),
                               ),
+                              if (!_isSandbox &&
+                                  m.id !=
+                                      ctx.read<AppProvider>().profile?.id)
+                                IconButton(
+                                  tooltip: 'That\'s Me (Claim)',
+                                  icon: const Icon(Icons.person_pin_rounded,
+                                      size: 18, color: AppTheme.success),
+                                  onPressed: () async {
+                                    await ctx
+                                        .read<AppProvider>()
+                                        .claimMemberAsMe(group.id, m.id);
+                                    setSheetState(() {});
+                                    if (ctx.mounted) {
+                                      ScaffoldMessenger.of(ctx).showSnackBar(
+                                        SnackBar(
+                                          content: Text(
+                                              'Linked "${m.name}" to your profile!'),
+                                        ),
+                                      );
+                                    }
+                                  },
+                                ),
                               IconButton(
                                 tooltip: 'Edit Name',
                                 icon: const Icon(Icons.edit_outlined,

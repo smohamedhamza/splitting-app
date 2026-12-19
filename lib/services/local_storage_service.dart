@@ -11,9 +11,10 @@ class SyncConfig {
   final bool autoSyncEnabled;
 
   const SyncConfig({
-    this.supabaseUrl = '',
-    this.supabaseAnonKey = '',
-    this.autoSyncEnabled = false,
+    this.supabaseUrl = 'https://okybzsbtvervkbnnfmjg.supabase.co',
+    this.supabaseAnonKey =
+        'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im9reWJ6c2J0dmVydmtibm5mbWpnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc2NjgzNTUsImV4cCI6MjExMzI0NDM1NX0.IgQU791hEiH5PK6UuN59G6E6ZZC8nnOlWV1qKz4Bgic',
+    this.autoSyncEnabled = true,
   });
 
   bool get isConfigured =>

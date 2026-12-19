@@ -3,6 +3,7 @@ import 'package:archive/archive.dart';
 import 'package:http/http.dart' as http;
 import '../models/friend_request.dart';
 import '../models/split_group.dart';
+import '../models/user_profile.dart';
 import 'local_storage_service.dart';
 
 class SyncResult {
@@ -243,5 +244,73 @@ class SyncService {
     } catch (_) {
       return false;
     }
+  }
+
+  /// Registers or updates the user's @username + name in `splitty_users`.
+  static Future<bool> upsertUserProfile(
+    UserProfile profile,
+    SyncConfig config,
+  ) async {
+    if (!config.isConfigured || profile.username.trim().isEmpty) return false;
+    try {
+      final baseUrl = config.supabaseUrl.trim().replaceAll(RegExp(r'/$'), '');
+      final uri = Uri.parse('$baseUrl/rest/v1/splitty_users');
+      final response = await http
+          .post(
+            uri,
+            headers: {
+              'apikey': config.supabaseAnonKey.trim(),
+              'Authorization': 'Bearer ${config.supabaseAnonKey.trim()}',
+              'Content-Type': 'application/json',
+              'Prefer': 'resolution=merge-duplicates',
+            },
+            body: jsonEncode({
+              'username': profile.username.trim().toLowerCase(),
+              'name': profile.name.trim(),
+              'email': profile.email.trim(),
+              'updated_at': DateTime.now().toIso8601String(),
+            }),
+          )
+          .timeout(const Duration(seconds: 8));
+      return response.statusCode >= 200 && response.statusCode < 300;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Looks up a user's real name/email by @username from `splitty_users`.
+  static Future<Map<String, String>?> lookupUserByUsername(
+    String username,
+    SyncConfig config,
+  ) async {
+    final clean = username.trim().replaceAll('@', '').toLowerCase();
+    if (!config.isConfigured || clean.isEmpty) return null;
+    try {
+      final baseUrl = config.supabaseUrl.trim().replaceAll(RegExp(r'/$'), '');
+      final uri = Uri.parse(
+        '$baseUrl/rest/v1/splitty_users?username=eq.${Uri.encodeComponent(clean)}&select=username,name,email',
+      );
+      final response = await http
+          .get(
+            uri,
+            headers: {
+              'apikey': config.supabaseAnonKey.trim(),
+              'Authorization': 'Bearer ${config.supabaseAnonKey.trim()}',
+            },
+          )
+          .timeout(const Duration(seconds: 8));
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        final list = jsonDecode(response.body) as List<dynamic>;
+        if (list.isNotEmpty) {
+          final row = list.first as Map<String, dynamic>;
+          return {
+            'username': row['username'] as String? ?? clean,
+            'name': row['name'] as String? ?? '',
+            'email': row['email'] as String? ?? '',
+          };
+        }
+      }
+    } catch (_) {}
+    return null;
   }
 }

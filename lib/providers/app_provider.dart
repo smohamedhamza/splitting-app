@@ -92,6 +92,7 @@ class AppProvider extends ChangeNotifier {
       );
     }
     await _storage.saveProfile(_profile!);
+    SyncService.upsertUserProfile(_profile!, _syncConfig);
     notifyListeners();
   }
 
@@ -101,12 +102,28 @@ class AppProvider extends ChangeNotifier {
     String email = '',
   }) async {
     final cleanUsername = username.trim().replaceAll('@', '');
+    var resolvedName = name.trim();
+    var resolvedEmail = email.trim();
+
+    if (cleanUsername.isNotEmpty && _syncConfig.isConfigured) {
+      final found =
+          await SyncService.lookupUserByUsername(cleanUsername, _syncConfig);
+      if (found != null) {
+        if (resolvedName.isEmpty && (found['name'] ?? '').isNotEmpty) {
+          resolvedName = found['name']!;
+        }
+        if (resolvedEmail.isEmpty && (found['email'] ?? '').isNotEmpty) {
+          resolvedEmail = found['email']!;
+        }
+      }
+    }
+
     final color = avatarColors[_friends.length % avatarColors.length];
     final friend = Friend(
       id: _generateId('frd'),
-      name: name.trim(),
+      name: resolvedName.isEmpty ? cleanUsername : resolvedName,
       username: cleanUsername,
-      email: email.trim(),
+      email: resolvedEmail,
       avatarColorValue: color,
       isLinked: cleanUsername.isEmpty,
       addedAt: DateTime.now(),
@@ -281,6 +298,71 @@ class AppProvider extends ChangeNotifier {
     final updatedMembers =
         group.members.where((m) => m.id != memberId).toList();
     await _replaceGroup(group.copyWith(members: updatedMembers));
+  }
+
+  /// Lets a user who joined a group via invite code claim an existing
+  /// placeholder member as themselves, remapping all expenses & balances.
+  Future<void> claimMemberAsMe(String groupId, String targetMemberId) async {
+    final group = getGroupById(groupId);
+    final me = _profile;
+    if (group == null || me == null || targetMemberId == me.id) return;
+
+    final newId = me.id;
+    String remap(String id) => id == targetMemberId ? newId : id;
+
+    final updated = group.copyWith(
+      members: group.members
+          .map((m) => m.id == targetMemberId
+              ? GroupMember(
+                  id: newId,
+                  name: me.name,
+                  username: me.username,
+                  email: me.email,
+                  avatarColorValue: me.avatarColorValue,
+                )
+              : m)
+          .toList(),
+      expenses: group.expenses.map((e) {
+        return Expense(
+          id: e.id,
+          title: e.title,
+          category: e.category,
+          kind: e.kind,
+          payers: e.payers
+              .map((p) => p.copyWith(memberId: remap(p.memberId)))
+              .toList(),
+          expectedTotalAmount: e.expectedTotalAmount,
+          recipientMemberId: e.recipientMemberId != null
+              ? remap(e.recipientMemberId!)
+              : null,
+          splitType: e.splitType,
+          involvedMemberIds: e.involvedMemberIds.map(remap).toList(),
+          customWeights:
+              e.customWeights.map((k, v) => MapEntry(remap(k), v)),
+          budgetItemId: e.budgetItemId,
+          note: e.note,
+          createdByMemberId: remap(e.createdByMemberId),
+          createdAt: e.createdAt,
+          updatedAt: e.updatedAt,
+        );
+      }).toList(),
+      budgetItems: group.budgetItems.map((b) {
+        return EstimatedBudgetItem(
+          id: b.id,
+          title: b.title,
+          category: b.category,
+          estimatedAmount: b.estimatedAmount,
+          splitType: b.splitType,
+          involvedMemberIds: b.involvedMemberIds.map(remap).toList(),
+          customWeights:
+              b.customWeights.map((k, v) => MapEntry(remap(k), v)),
+          note: b.note,
+          createdAt: b.createdAt,
+        );
+      }).toList(),
+    );
+
+    await _replaceGroup(updated);
   }
 
   Future<void> addExpense(String groupId, Expense expense) async {
